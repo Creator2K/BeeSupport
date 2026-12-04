@@ -519,7 +519,7 @@ test("widget split components render identity, composer and rating controls", ()
     onRatingValueChange: noop,
     onRatingCommentChange: noop,
     onSubmitRating: noop,
-    onStartNew: noop,
+    onContinue: noop,
   });
   assert.match(list, /Welcome/);
   assert.match(list, /Hello visitor/);
@@ -535,11 +535,11 @@ test("widget split components render identity, composer and rating controls", ()
     onRatingValueChange: noop,
     onRatingCommentChange: noop,
     onSubmitRating: noop,
-    onStartNew: noop,
+    onContinue: noop,
   });
   assert.match(rating, /widget\.closedByAgent/);
   assert.match(rating, /widget\.rateHint/);
-  assert.match(rating, /widget\.startNew/);
+  assert.match(rating, /widget\.continueConversation/);
 });
 
 test("subscription order card and decision dialog render order actions", () => {

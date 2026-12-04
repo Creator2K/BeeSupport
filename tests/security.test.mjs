@@ -15,6 +15,7 @@ const widget = loadModule("src/lib/widget.ts", {
   "./work-hours": hours,
 });
 const origin = loadModule("src/lib/widget-origin.ts", {
+  "../server/visitor-access": loadModule("src/server/visitor-access.ts"),
   jose,
   "./auth": auth,
   "./env": { env },
@@ -33,7 +34,7 @@ test("a signed embedding origin survives same-origin iframe fetches", async () =
   );
   await origin.assertWidgetOriginAllowed(
     site,
-    new Headers({
+    new Headers({ "user-agent": "Test browser",
       origin: "https://support.example.com",
       "x-beesupport-embed": token,
     }),
@@ -45,7 +46,7 @@ test("a signed embedding origin survives same-origin iframe fetches", async () =
   await assert.rejects(
     origin.assertWidgetOriginAllowed(
       site,
-      new Headers({
+      new Headers({ "user-agent": "Test browser",
         origin: "https://support.example.com",
         "x-host": "https://shop.example.com",
       }),
@@ -69,7 +70,7 @@ test("embed tokens cannot be tampered with, reused across sites or survive key r
     await assert.rejects(
       origin.assertWidgetOriginAllowed(
         changedSite,
-        new Headers({ "x-beesupport-embed": changedToken }),
+        new Headers({ "user-agent": "Test browser", "x-beesupport-embed": changedToken }),
       ),
       { status: 403 },
     );
@@ -92,7 +93,7 @@ test("administrator preview tokens are site-bound, expiring and do not change or
   );
   await origin.assertWidgetOriginAllowed(
     site,
-    new Headers({ "x-beesupport-embed": token }),
+    new Headers({ "user-agent": "Test browser", "x-beesupport-embed": token }),
   );
   await assert.rejects(
     origin.createEmbedToken(site, "http://support.local/preview"),

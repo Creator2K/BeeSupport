@@ -18,7 +18,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { status, lastSeenAt: new Date() },
+      data: { status, preferredStatus: status, lastSeenAt: new Date() },
     });
     emitAgentPresence(user.id, status);
 

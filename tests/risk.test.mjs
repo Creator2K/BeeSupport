@@ -10,6 +10,7 @@ const ttlCache = loadModule("src/server/ttl-cache.ts");
 function loadRisk(dependencies) {
   const risk = loadModule("src/server/services/risk.ts", {
     "../ttl-cache": ttlCache,
+    "../visitor-access": loadModule("src/server/visitor-access.ts"),
     ...dependencies,
   });
   risk.clearRiskRuleCache();
@@ -67,14 +68,14 @@ test("existing visitor sessions check current IP and blocked text never succeeds
   });
   await assert.rejects(
     risk.verifyVisitorRequest(
-      new Headers({ "x-beesupport-client-ip": "192.0.2.22" }),
+      new Headers({ "user-agent": "Test browser", "x-beesupport-client-ip": "192.0.2.22" }),
     ),
     { status: 403 },
   );
   assert.equal(
     (
       await risk.verifyVisitorRequest(
-        new Headers({ "x-beesupport-client-ip": "198.51.100.1" }),
+        new Headers({ "user-agent": "Test browser", "x-beesupport-client-ip": "198.51.100.1" }),
       )
     ).visitorId,
     "v1",
@@ -186,7 +187,7 @@ function budgetFixture() {
   });
   const request = (token, ip) =>
     risk.verifyVisitorRequest(
-      new Headers({ authorization: token, "x-beesupport-client-ip": ip }),
+      new Headers({ "user-agent": "Test browser", authorization: token, "x-beesupport-client-ip": ip }),
     );
   return { state, request };
 }

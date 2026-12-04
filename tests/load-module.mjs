@@ -223,7 +223,7 @@ export function loadWebhookModule(dependencies = {}) {
 
 /** Assemble the split realtime socket entry with explicit test doubles. */
 export function loadSocketModule(dependencies = {}) {
-  const auth = loadModule("src/server/socket-auth.ts", dependencies);
+  const auth = loadModule("src/server/socket-auth.ts", { ...dependencies, "./visitor-access": loadModule("src/server/visitor-access.ts") });
   const session = loadModule("src/server/socket-session.ts", {
     ...dependencies,
     "./socket-auth": auth,

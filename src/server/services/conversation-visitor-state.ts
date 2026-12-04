@@ -11,7 +11,7 @@ import {
 } from "../serialize";
 import { listConversationMessages } from "./messages";
 
-/** 访客进入聊天窗时，找回进行中的会话历史 */
+/** 默认优先恢复进行中的会话，其次恢复最近一次会话。 */
 export async function getVisitorConversationState(
   visitor: VisitorSession,
   conversationId?: string,
@@ -20,19 +20,23 @@ export async function getVisitorConversationState(
   conversation: VisitorConversation | null;
   messages: Awaited<ReturnType<typeof listConversationMessages>>;
 }> {
+  const scope = { siteId: visitor.siteId, visitorId: visitor.visitorId };
   const conversation = conversationId
     ? await prisma.conversation.findUnique({
-        where: { id: conversationId },
+        where: { id: conversationId, ...scope },
         include: conversationInclude,
       })
-    : await prisma.conversation.findFirst({
+    : (await prisma.conversation.findFirst({
         where: {
-          siteId: visitor.siteId,
-          visitorId: visitor.visitorId,
+          ...scope,
           status: { in: ["PENDING", "OPEN"] },
         },
         include: conversationInclude,
-        orderBy: { lastMessageAt: "desc" },
+        orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
+      })) ?? await prisma.conversation.findFirst({
+        where: scope,
+        include: conversationInclude,
+        orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
       });
 
   if (
@@ -60,4 +64,24 @@ export async function getVisitorConversationState(
     ),
     messages,
   };
+}
+
+export async function previousVisitorConversation(visitor: VisitorSession, currentId: string, beforeId: string | null) {
+  const scope = { siteId: visitor.siteId, visitorId: visitor.visitorId };
+  const anchor = beforeId ? await prisma.conversation.findFirst({
+    where: { ...scope, id: beforeId }, select: { id: true, createdAt: true },
+  }) : null;
+  if (beforeId && !anchor) return null;
+  const previous = await prisma.conversation.findFirst({
+    where: {
+      ...scope, id: { not: currentId },
+      OR: anchor ? [
+        { createdAt: { lt: anchor.createdAt } },
+        { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+      ] : undefined,
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true },
+  });
+  return previous ? getVisitorConversationState(visitor, previous.id) : null;
 }

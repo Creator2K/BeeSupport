@@ -1,5 +1,5 @@
 export { createConversationForVisitor } from "./conversation-visitor-create";
-export { getVisitorConversationState } from "./conversation-visitor-state";
+export { getVisitorConversationState, previousVisitorConversation } from "./conversation-visitor-state";
 export {
   markVisitorSeen,
   rateConversation,

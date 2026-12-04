@@ -2,7 +2,8 @@
 
 import { Button } from "@/components/ui/button";
 import { useT } from "@/components/locale-provider";
-import { MessageBubble } from "@/components/agent/message-bubble";
+import { WidgetMessageBubbles } from "./widget-message-bubbles";
+import { WidgetHistory } from "./widget-history";
 import type { SiteConfig } from "@/components/widget/widget-types";
 import type { VisitorConversation } from "@/lib/realtime/public";
 import type { SerializedMessage } from "@/lib/realtime/types";
@@ -27,7 +28,7 @@ export function WidgetMessageList({
   onRatingValueChange,
   onRatingCommentChange,
   onSubmitRating,
-  onStartNew,
+  onContinue,
 }: {
   config: SiteConfig | null;
   conversation: VisitorConversation | null;
@@ -46,7 +47,7 @@ export function WidgetMessageList({
   onRatingValueChange: (value: number) => void;
   onRatingCommentChange: (value: string) => void;
   onSubmitRating: () => void;
-  onStartNew: () => void;
+  onContinue: () => void;
 }) {
   const t = useT();
   const isClosed = conversation?.status === "CLOSED";
@@ -57,6 +58,7 @@ export function WidgetMessageList({
       onScroll={onScroll}
       className="flex-1 space-y-3 overflow-y-auto px-3.5 py-4"
     >
+      {conversation && token && <WidgetHistory key={conversation.id} activeId={conversation.id} token={token} />}
       {config?.welcomeMessage ? (
         <div className="flex gap-2">
           <div className="bg-card text-foreground max-w-[85%] rounded-2xl border px-3.5 py-2 text-sm leading-relaxed shadow-xs">
@@ -94,25 +96,7 @@ export function WidgetMessageList({
         </Button>
       ) : null}
 
-      {messages.map((message) => (
-        <MessageBubble
-          key={message.id}
-          message={message}
-          visitorToken={token}
-          mine={message.sender === "VISITOR"}
-          receiptAt={message.readByAgentAt}
-          labels={{
-            deleted: t("workbench.deletedMessage"),
-            read: t("workbench.readStatus"),
-            delivered: t("workbench.delivered"),
-            system: t("workbench.systemMessage"),
-            note: t("workbench.internalNote"),
-            ai: t("widget.aiLabel"),
-            tools: t("workbench.aiTools"),
-            knowledge: t("workbench.aiKnowledge"),
-          }}
-        />
-      ))}
+      <WidgetMessageBubbles messages={messages} token={token} />
 
       {agentTyping ? (
         <div className="text-muted-foreground flex items-center gap-1.5 text-[11px]">
@@ -135,7 +119,7 @@ export function WidgetMessageList({
           onRatingValueChange={onRatingValueChange}
           onRatingCommentChange={onRatingCommentChange}
           onSubmitRating={onSubmitRating}
-          onStartNew={onStartNew}
+          onContinue={onContinue}
         />
       ) : null}
     </div>

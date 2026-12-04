@@ -20,7 +20,7 @@ type WidgetComposerProps = {
   newMessagesBelow: boolean;
   imageGate: ImageGate;
   onDraftChange: (value: string) => void;
-  onTyping: () => void;
+  onTyping: (hasText: boolean) => void;
   onSend: () => void;
   onPaste: React.ClipboardEventHandler<HTMLTextAreaElement>;
   onUpload: (file: File) => void;
@@ -103,8 +103,9 @@ export function WidgetComposer({
           className="max-h-32 min-h-8 flex-1 resize-none border-0 bg-transparent px-2.5 py-1.5 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
           onChange={(event) => {
             onDraftChange(event.target.value);
-            onTyping();
+            onTyping(Boolean(event.target.value.trim()));
           }}
+          onBlur={() => onTyping(false)}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&

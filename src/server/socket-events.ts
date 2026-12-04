@@ -134,7 +134,7 @@ export function registerSocketEvents({
     if (!(await withinLimit("status", 10, 10))) return;
     await prisma.user.update({
       where: { id: current.user.id },
-      data: { status, lastSeenAt: new Date() },
+      data: { status, preferredStatus: status, lastSeenAt: new Date() },
     });
     emitAgentPresence(current.user.id, status);
   });
@@ -174,16 +174,17 @@ export function registerSocketEvents({
       .catch(() => undefined)
       .then(async () => {
         if (identity.user) {
+          const disconnectedAt = new Date();
           const remaining = await removeAgentSocket(
             identity.user.id,
             socket.id,
           );
           if (remaining === 0) {
-            await prisma.user.updateMany({
-              where: { id: identity.user.id },
-              data: { status: "OFFLINE", lastSeenAt: new Date() },
+            const updated = await prisma.user.updateMany({
+              where: { id: identity.user.id, lastSeenAt: { lte: disconnectedAt } },
+              data: { status: "OFFLINE", lastSeenAt: disconnectedAt },
             });
-            emitAgentPresence(identity.user.id, "OFFLINE");
+            if (updated.count) emitAgentPresence(identity.user.id, "OFFLINE");
           }
         }
         if (

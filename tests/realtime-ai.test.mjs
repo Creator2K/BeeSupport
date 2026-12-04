@@ -295,7 +295,7 @@ async function socketFixture({ anonymous = false } = {}) {
   const socket = {
     id: "socket1",
     connected: true,
-    handshake: { headers: { cookie: "session=valid" }, auth: {} },
+    handshake: { headers: { "user-agent": "Test browser", cookie: "session=valid" }, auth: {} },
     data: {},
     join: async () => {},
     leave: async () => {},
@@ -335,6 +335,7 @@ async function socketFixture({ anonymous = false } = {}) {
     },
     "../lib/db": {
       prisma: {
+        $queryRaw: async () => [{ status: "ONLINE" }],
         user: {
           update: async () => ({ status: "ONLINE" }),
           updateMany: async () => ({ count: 1 }),

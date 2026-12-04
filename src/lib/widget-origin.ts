@@ -3,6 +3,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { HttpError } from "./auth";
 import { env } from "./env";
 import { assertOriginAllowed } from "./widget";
+import { visitorAccessDenied } from "../server/visitor-access";
 
 const secret = new TextEncoder().encode(`${env.AUTH_SECRET}:widget-embed`);
 type EmbedSite = { id: string; publicKey: string; allowedOrigins: string[] };
@@ -63,6 +64,8 @@ export async function assertWidgetOriginAllowed(
   site: EmbedSite,
   headers: Headers,
 ): Promise<WidgetOriginContext> {
+  if (visitorAccessDenied(headers.get("x-beesupport-client-ip") ?? "", headers.get("user-agent")))
+    throw new HttpError(403, "访客访问受限");
   const token = headers.get("x-beesupport-embed");
   if (!token) {
     assertOriginAllowed(site, headers);

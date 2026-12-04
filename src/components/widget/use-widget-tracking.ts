@@ -141,10 +141,10 @@ export function useWidgetTracking({
   }, [identityStorageKey]);
 
   const ensureLocalKey = useCallback((): string => {
-    if (!localKeyStorageKey) return `anon-${Date.now()}-0000`;
     try {
-      const existing = window.localStorage.getItem(localKeyStorageKey);
+      const existing = localKeyStorageKey && window.localStorage.getItem(localKeyStorageKey);
       if (existing && existing.length >= 8 && existing.length <= 64) {
+        trackingLocalKeyRef.current = existing;
         return existing;
       }
     } catch {
@@ -152,12 +152,12 @@ export function useWidgetTracking({
     }
     const generated =
       trackingLocalKeyRef.current ||
-      (typeof crypto !== "undefined" && "randomUUID" in crypto
+      (typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
-        : `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""));
     trackingLocalKeyRef.current = generated;
     try {
-      window.localStorage.setItem(localKeyStorageKey, generated);
+      if (localKeyStorageKey) window.localStorage.setItem(localKeyStorageKey, generated);
     } catch {
       /* Keep an in-memory identity for this window. */
     }

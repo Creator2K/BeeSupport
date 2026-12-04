@@ -4,6 +4,7 @@ import { clientIp, rateLimit, rateLimitSource } from "../../lib/rate-limit";
 import { matchesIp, matchesWord } from "../../lib/risk-matching";
 import { readVisitorToken, verifyVisitorToken } from "../../lib/visitor-auth";
 import { createTtlCache } from "../ttl-cache";
+import { visitorAccessDenied } from "../visitor-access";
 
 type RiskContext = {
   siteId: string;
@@ -180,6 +181,8 @@ async function assertRequestBudget(key: string, limit: number): Promise<void> {
 /** Recheck the current connection IP even when a valid visitor token already exists. */
 export async function verifyVisitorRequest(headers: Headers) {
   const ip = clientIp(headers);
+  if (visitorAccessDenied(ip, headers.get("user-agent")))
+    throw new HttpError(403, "访客访问受限");
   // 所有访客接口共用的总量上限，按来源地址和按访客各一道，比正常用量高一个数量级。
   // 来源这一道放在验令牌之前，超限的请求不再查库
   await assertRequestBudget(

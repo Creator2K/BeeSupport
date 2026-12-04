@@ -80,7 +80,7 @@ export function WorkbenchComposer({
   cannedInserting: boolean;
   cannedHasMore: boolean;
   onDraftChange: DraftUpdater;
-  onTypingActivity: () => void;
+  onTypingActivity: (hasText: boolean) => void;
   onScrollToLatest: () => void;
   onUseSuggestion: () => void;
   onDismissSuggestion: () => void;
@@ -128,8 +128,9 @@ export function WorkbenchComposer({
           className="max-h-40 min-h-9 flex-1 resize-none text-sm"
           onChange={(event) => {
             onDraftChange(event.target.value);
-            onTypingActivity();
+            onTypingActivity(Boolean(event.target.value.trim()));
           }}
+          onBlur={() => onTypingActivity(false)}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&

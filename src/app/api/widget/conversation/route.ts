@@ -12,6 +12,7 @@ import {
 import {
   createConversationForVisitor,
   getVisitorConversationState,
+  previousVisitorConversation,
 } from "@/server/services/conversations";
 import { postVisitorMessage } from "@/server/services/messages";
 
@@ -24,13 +25,17 @@ const postSchema = z.object({
   source: z.enum(["WIDGET", "OFFLINE_FORM"]).optional(),
 });
 
-/** 拉取访客当前会话状态（进行中的会话 + 消息） */
+/** 拉取访客当前会话状态及历史消息 */
 export async function GET(request: Request): Promise<NextResponse> {
   try {
     const visitor = await verifyVisitorRequest(request.headers);
     if (!visitor) throw new HttpError(401, "访客身份已失效，请重新填写邮箱");
 
     const url = new URL(request.url);
+    const historyOf = url.searchParams.get("historyOf");
+    if (historyOf) {
+      return NextResponse.json(await previousVisitorConversation(visitor, historyOf, url.searchParams.get("beforeThread")));
+    }
     const state = await getVisitorConversationState(
       visitor,
       url.searchParams.get("conversationId") ?? undefined,
@@ -98,7 +103,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ created: false, ...state });
     }
 
-    // 没有会话：复用进行中的，否则新建
+    // 没有会话：优先续聊，仅首次咨询新建
     const site = await prisma.site.findUnique({
       where: { id: visitor.siteId },
       select: {
@@ -120,15 +125,14 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     // The monthly conversation quota is shared by the whole tenant. Without a
     // per-address cap, one client rotating visitor identities can use it up.
-    const active = await prisma.conversation.findFirst({
+    const existing = await prisma.conversation.findFirst({
       where: {
         siteId: site.id,
         visitorId: dbVisitor.id,
-        status: { in: ["PENDING", "OPEN"] },
       },
       select: { id: true },
     });
-    if (!active) {
+    if (!existing) {
       const ip = clientIp(request.headers);
       const creation = await Promise.all([
         rateLimit(`widget:conversation-new:${ip}`, 60, 3600),

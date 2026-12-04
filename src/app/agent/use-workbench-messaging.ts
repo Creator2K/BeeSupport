@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { Socket } from "socket.io-client";
 import { toast } from "sonner";
 
+import { useTypingSender } from "@/lib/realtime/use-typing";
 import { useT } from "@/components/locale-provider";
 import type { SerializedMessage } from "@/lib/realtime/types";
 import {
@@ -48,32 +49,7 @@ export function useWorkbenchMessaging({
   const sendingRef = useRef(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const typingSentAtRef = useRef(0);
-  const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (typingStopTimerRef.current) {
-        clearTimeout(typingStopTimerRef.current);
-      }
-    };
-  }, []);
-
-  function emitTyping(isTyping: boolean) {
-    if (!socket || !activeId) return;
-    const now = Date.now();
-    if (isTyping && now - typingSentAtRef.current < 2000) return;
-    typingSentAtRef.current = now;
-    socket.emit("typing", { conversationId: activeId, isTyping });
-  }
-
-  function noteTypingActivity() {
-    emitTyping(true);
-    if (typingStopTimerRef.current) {
-      clearTimeout(typingStopTimerRef.current);
-    }
-    typingStopTimerRef.current = setTimeout(() => emitTyping(false), 2500);
-  }
+  const noteTypingActivity = useTypingSender(socket, activeId);
 
   async function sendMessage() {
     const body = draft.trim();
@@ -108,7 +84,7 @@ export function useWorkbenchMessaging({
     appendMessage(activeId, optimistic);
     setDraft("");
     setSending(true);
-    emitTyping(false);
+    noteTypingActivity(false);
 
     try {
       const response = await fetch(

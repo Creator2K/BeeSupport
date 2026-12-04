@@ -1,4 +1,5 @@
 import type { Socket } from "socket.io";
+import type { AgentStatus } from "@prisma/client";
 
 import {
   agentSessionRoom,
@@ -39,17 +40,12 @@ export async function initializeSocketConnection(
     if (identity.user.role === "MERCHANT_ADMIN")
       await socket.join(rooms.tenantAdmins(identity.user.tenantId));
     await addAgentSocket(identity.user.id, socket.id);
-    const updated = await prisma.user.update({
-      where: { id: identity.user.id },
-      data: {
-        lastSeenAt: new Date(),
-        status:
-          identity.user.status === "OFFLINE"
-            ? "ONLINE"
-            : identity.user.status,
-      },
-      select: { status: true },
-    });
+    // Read the preference in the update so reconnects cannot overwrite a concurrent manual change.
+    const [updated] = await prisma.$queryRaw<{ status: AgentStatus }[]>`
+      UPDATE "User" SET status = "preferredStatus", "lastSeenAt" = clock_timestamp()
+      WHERE id = ${identity.user.id} RETURNING status
+    `;
+    if (!updated) throw new Error("Account unavailable");
     emitAgentPresence(identity.user.id, updated.status);
   }
   if (identity.visitor) {

@@ -55,8 +55,6 @@ export function useWidgetSessionActions({
   setHasOlder,
   setLoadingOlder,
   setUnread,
-  setRatingValue,
-  setRatingComment,
   setRatingSubmitted,
 }: {
   siteKey: string;
@@ -93,8 +91,6 @@ export function useWidgetSessionActions({
   setHasOlder: Dispatch<SetStateAction<boolean>>;
   setLoadingOlder: Dispatch<SetStateAction<boolean>>;
   setUnread: Dispatch<SetStateAction<number>>;
-  setRatingValue: Dispatch<SetStateAction<number>>;
-  setRatingComment: Dispatch<SetStateAction<string>>;
   setRatingSubmitted: Dispatch<SetStateAction<boolean>>;
 }) {
   const t = useT();
@@ -153,14 +149,16 @@ export function useWidgetSessionActions({
         setFormError(data.error ?? t("common.operationFailed"));
         return;
       }
-      window.localStorage.setItem(
-        identityStorageKey,
-        JSON.stringify({
-          token: data.token,
-          email: data.visitor?.email ?? email,
-          name: data.visitor?.name ?? name,
-        }),
-      );
+      try {
+        window.localStorage.setItem(
+          identityStorageKey,
+          JSON.stringify({
+            token: data.token,
+            email: data.visitor?.email ?? email,
+            name: data.visitor?.name ?? name,
+          }),
+        );
+      } catch { /* Embedded browsers may only allow an in-memory session. */ }
       setToken(data.token);
       if (data.availability) setAvailability(data.availability);
       setConversation(data.conversation ?? null);
@@ -206,14 +204,5 @@ export function useWidgetSessionActions({
     if (response.ok) setRatingSubmitted(true);
   }
 
-  function startNewConversation() {
-    setConversation(null);
-    setMessages([]);
-    setHasOlder(false);
-    setRatingValue(0);
-    setRatingComment("");
-    setRatingSubmitted(false);
-  }
-
-  return { startSession, loadOlder, submitRating, startNewConversation };
+  return { startSession, loadOlder, submitRating };
 }

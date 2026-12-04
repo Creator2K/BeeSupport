@@ -38,7 +38,6 @@ export function useWidgetRealtime({
   setConversation,
   setMessages,
   setUnread,
-  setAgentTyping,
   setImageGate,
   setHasOlder,
   setAvailability,
@@ -57,7 +56,6 @@ export function useWidgetRealtime({
   setConversation: Dispatch<SetStateAction<VisitorConversation | null>>;
   setMessages: Dispatch<SetStateAction<SerializedMessage[]>>;
   setUnread: Dispatch<SetStateAction<number>>;
-  setAgentTyping: Dispatch<SetStateAction<boolean>>;
   setImageGate: Dispatch<SetStateAction<ImageGate>>;
   setHasOlder: Dispatch<SetStateAction<boolean>>;
   setAvailability: Dispatch<SetStateAction<Availability>>;
@@ -114,7 +112,6 @@ export function useWidgetRealtime({
         payload.message.sender === "AGENT" ||
         payload.message.sender === "AI"
       ) {
-        setAgentTyping(false);
         const hidden =
           typeof document !== "undefined" &&
           document.visibilityState !== "visible";
@@ -136,16 +133,6 @@ export function useWidgetRealtime({
         setConversation(payload.conversation);
         if (payload.conversation.rating) setRatingSubmitted(true);
       }
-    };
-
-    const onTyping = (payload: {
-      conversationId: string;
-      from: "VISITOR" | "AGENT";
-      isTyping: boolean;
-    }) => {
-      if (payload.from !== "AGENT") return;
-      if (payload.conversationId !== conversationIdRef.current) return;
-      setAgentTyping(payload.isTyping);
     };
 
     const onRead = (payload: { conversationId: string; by: string }) => {
@@ -174,14 +161,12 @@ export function useWidgetRealtime({
     socket.on("conversation:created", onConversationUpdated);
     socket.on("message:new", onMessage);
     socket.on("conversation:updated", onConversationUpdated);
-    socket.on("typing", onTyping);
     return () => {
       socket.off("conversation:read", onRead);
       socket.off("message:deleted", onDelete);
       socket.off("conversation:created", onConversationUpdated);
       socket.off("message:new", onMessage);
       socket.off("conversation:updated", onConversationUpdated);
-      socket.off("typing", onTyping);
     };
   }, [
     socket,
@@ -191,7 +176,6 @@ export function useWidgetRealtime({
     setConversation,
     setMessages,
     setUnread,
-    setAgentTyping,
     setRatingSubmitted,
     conversationIdRef,
   ]);

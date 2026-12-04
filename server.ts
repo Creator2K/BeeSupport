@@ -14,7 +14,8 @@ import { logger } from "./src/lib/logger";
 import { createRedisClient } from "./src/lib/redis";
 import { registerRealtime } from "./src/server/socket";
 import { expireStaleAgents } from "./src/server/presence";
-import { createClientIpResolver, setClientIp } from "./src/server/client-ip";
+import { CLIENT_IP_HEADER, createClientIpResolver, setClientIp } from "./src/server/client-ip";
+import { visitorAccessDenied } from "./src/server/visitor-access";
 import {
   isSocketOriginAllowed,
   parseSocketOrigins,
@@ -90,6 +91,12 @@ async function main(): Promise<void> {
     void runWithRequestContext(context, async () => {
       try {
         setClientIp(req, resolveClientIp);
+        if ((path === "/widget" || path === "/widget.js" || path.startsWith("/api/widget/")) &&
+            visitorAccessDenied(String(req.headers[CLIENT_IP_HEADER]), req.headers["user-agent"])) {
+          res.writeHead(403, { "cache-control": "no-store", "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "访客访问受限" }));
+          return;
+        }
         // Rewrite the public admin path at runtime without rebuilding Next.
         const url = req.url ?? "/";
         if (ADMIN_PATH !== "/admin") {

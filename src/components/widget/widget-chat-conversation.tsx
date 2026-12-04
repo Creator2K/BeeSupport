@@ -1,5 +1,6 @@
 "use client";
 
+import { useTypingSender } from "@/lib/realtime/use-typing";
 import { WidgetComposer } from "@/components/widget/widget-composer";
 import { WidgetMessageList } from "@/components/widget/widget-message-list";
 import type { WidgetChatController } from "./use-widget-chat";
@@ -28,7 +29,6 @@ export function WidgetChatConversation({
     setRatingValue,
     setRatingComment,
     submitRating,
-    startNewConversation,
     composerRef,
     draft,
     setDraft,
@@ -43,6 +43,7 @@ export function WidgetChatConversation({
     recoverImage,
     scrollToLatest,
   } = chat;
+  const typing = useTypingSender(socket, conversation?.id ?? null);
 
   return (
     <>
@@ -66,7 +67,7 @@ export function WidgetChatConversation({
             onRatingValueChange={setRatingValue}
             onRatingCommentChange={setRatingComment}
             onSubmitRating={() => void submitRating()}
-            onStartNew={startNewConversation}
+            onContinue={() => composerRef.current?.focus()}
           />
 
           <WidgetComposer
@@ -78,15 +79,11 @@ export function WidgetChatConversation({
             newMessagesBelow={newMessagesBelow}
             imageGate={imageGate}
             onDraftChange={setDraft}
-            onTyping={() => {
-              if (socket && conversation?.id) {
-                socket.emit("typing", {
-                  conversationId: conversation.id,
-                  isTyping: true,
-                });
-              }
+            onTyping={typing}
+            onSend={() => {
+              typing(false);
+              void sendMessage();
             }}
-            onSend={() => void sendMessage()}
             onPaste={(event) => void handlePaste(event)}
             onUpload={(file) => void uploadFile(file)}
             onRecoverImage={(cancel) => void recoverImage(cancel)}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { useT } from "@/components/locale-provider";
+import { MessageText } from "@/components/message-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -170,7 +171,7 @@ export function ConversationDetailDialog({
                           : "bg-muted"
                     }`}
                   >
-                    <div className="chat-text">{message.deletedAt ? t("workbench.deletedMessage") : message.body}</div>
+                    <div className="chat-text">{message.deletedAt ? t("workbench.deletedMessage") : <MessageText text={message.body} />}</div>
                     {message.attachments.length > 0 ? (
                       <div className="mt-2 space-y-1">
                         {message.attachments.map((attachment) => (

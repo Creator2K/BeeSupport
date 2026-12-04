@@ -7,6 +7,7 @@ import {
 } from "../lib/auth";
 import { verifyVisitorToken, type VisitorSession } from "../lib/visitor-auth";
 import { createClientIpResolver } from "./client-ip";
+import { visitorAccessDenied } from "./visitor-access";
 import { assertIpAllowed } from "./services/risk";
 
 const resolveSocketIp = createClientIpResolver(process.env.TRUSTED_PROXY_CIDRS);
@@ -40,13 +41,15 @@ export async function authenticate(socket: Socket): Promise<Identity> {
   const token = (socket.handshake.auth as { token?: string } | undefined)
     ?.token;
   if (token) {
+    const forwarded = socket.handshake.headers["x-forwarded-for"];
+    const ip = resolveSocketIp(
+      socket.request.socket.remoteAddress,
+      typeof forwarded === "string" ? forwarded : undefined,
+    );
+    if (visitorAccessDenied(ip, socket.handshake.headers["user-agent"]))
+      throw new Error("Visitor access denied");
     const visitor = await verifyVisitorToken(token);
     if (visitor) {
-      const forwarded = socket.handshake.headers["x-forwarded-for"];
-      const ip = resolveSocketIp(
-        socket.request.socket.remoteAddress,
-        typeof forwarded === "string" ? forwarded : undefined,
-      );
       socket.data.clientIp = ip;
       // 封禁地址时服务端会主动断开连接，客户端随即重连；多实例部署时这次重连可能落到
       // 规则缓存还没过期的实例上，所以握手和身份复查不读缓存

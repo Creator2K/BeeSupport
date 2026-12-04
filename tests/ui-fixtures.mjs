@@ -419,6 +419,11 @@ export const uiDependencies = {
     }),
   },
   "./visitor-panel-shared": visitorPanelShared,
+  "./widget-message-bubbles": {
+    WidgetMessageBubbles: ({ messages }) => messages.map(m => React.createElement("p", { key: m.id }, m.body)),
+  },
+  "./widget-history": { WidgetHistory: () => null },
+  "@/components/message-text": loadModule("src/components/message-text.tsx", { "react/jsx-runtime": require("react/jsx-runtime") }),
   "./message-bubble": {
     MessageBubble: ({ message }) =>
       React.createElement("p", null, message.body),

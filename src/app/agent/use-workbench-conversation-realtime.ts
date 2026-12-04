@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useRemoteTyping } from "@/lib/realtime/use-typing";
 import type { Socket } from "socket.io-client";
 
 import type { useT } from "@/components/locale-provider";
@@ -53,9 +54,7 @@ export function useWorkbenchConversationRealtime({
     loadMessages,
     setMessages,
   } = thread;
-  const [typingConversationId, setTypingConversationId] = useState<
-    string | null
-  >(null);
+  const typingConversationId = useRemoteTyping(socket, activeId, "VISITOR");
 
   useEffect(() => {
     if (!activeId) return;
@@ -126,14 +125,6 @@ export function useWorkbenchConversationRealtime({
         onOpen: () => openConversation(payload.conversation.id),
       });
     };
-    const onTyping = (payload: {
-      conversationId: string;
-      from: "VISITOR" | "AGENT";
-      isTyping: boolean;
-    }) => {
-      if (payload.from !== "VISITOR") return;
-      setTypingConversationId(payload.isTyping ? payload.conversationId : null);
-    };
     const onVisitorPresence = (payload: {
       visitorId: string;
       online: boolean;
@@ -177,7 +168,6 @@ export function useWorkbenchConversationRealtime({
     socket.on("message:new", onMessage);
     socket.on("conversation:updated", onConversationUpdated);
     socket.on("conversation:created", onConversationCreated);
-    socket.on("typing", onTyping);
     socket.on("presence:visitor", onVisitorPresence);
     socket.on("conversation:read", onRead);
     return () => {
@@ -185,7 +175,6 @@ export function useWorkbenchConversationRealtime({
       socket.off("message:deleted", onDelete);
       socket.off("conversation:updated", onConversationUpdated);
       socket.off("conversation:created", onConversationCreated);
-      socket.off("typing", onTyping);
       socket.off("presence:visitor", onVisitorPresence);
       socket.off("conversation:read", onRead);
     };

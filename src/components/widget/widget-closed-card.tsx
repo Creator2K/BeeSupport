@@ -16,7 +16,7 @@ type WidgetClosedCardProps = {
   onRatingValueChange: (value: number) => void;
   onRatingCommentChange: (value: string) => void;
   onSubmitRating: () => void;
-  onStartNew: () => void;
+  onContinue: () => void;
 };
 
 export function WidgetClosedCard({
@@ -28,7 +28,7 @@ export function WidgetClosedCard({
   onRatingValueChange,
   onRatingCommentChange,
   onSubmitRating,
-  onStartNew,
+  onContinue,
 }: WidgetClosedCardProps) {
   const t = useT();
 
@@ -78,9 +78,9 @@ export function WidgetClosedCard({
         </div>
       )}
 
-      <Button variant="outline" size="sm" onClick={onStartNew}>
+      <Button variant="outline" size="sm" onClick={onContinue}>
         <ArrowLeft className="size-3.5" />
-        <span className="ml-1.5">{t("widget.startNew")}</span>
+        <span className="ml-1.5">{t("widget.continueConversation")}</span>
       </Button>
     </div>
   );

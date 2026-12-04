@@ -149,6 +149,7 @@ model User {
   avatarUrl    String?
   active       Boolean     @default(true)
   status       AgentStatus @default(OFFLINE)
+  preferredStatus AgentStatus @default(ONLINE)
   locale       String      @default("zh-CN")
   // 客服个人偏好：提示音、音量、桌面通知等
   preferences  Json?

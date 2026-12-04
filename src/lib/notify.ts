@@ -209,7 +209,7 @@ export function playSound(
 
   const now = context.currentTime;
   const master = context.createGain();
-  master.gain.value = 1;
+  master.gain.value = 2;
   master.connect(context.destination);
 
   for (const tone of tones) {

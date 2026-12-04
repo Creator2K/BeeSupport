@@ -24,7 +24,7 @@ async function connect({ limiter, state, socketId, visitorId }) {
     id: socketId,
     connected: true,
     handshake: {
-      headers: { cookie: "session=valid" },
+      headers: { "user-agent": "Test browser", cookie: "session=valid" },
       auth: visitorId ? { token: "visitor-token" } : {},
     },
     request: { socket: { remoteAddress: "203.0.113.5" } },
@@ -66,6 +66,7 @@ async function connect({ limiter, state, socketId, visitorId }) {
     },
     "../lib/db": {
       prisma: {
+        $queryRaw: async () => [{ status: "ONLINE" }],
         user: {
           update: async ({ data }) => {
             if (data.status) state.statusWrites.push(data.status);

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 
+import { useRemoteTyping } from "@/lib/realtime/use-typing";
 import { useT } from "@/components/locale-provider";
 import { useWidgetMessaging } from "@/components/widget/use-widget-messaging";
 import { useWidgetRealtime } from "@/components/widget/use-widget-realtime";
@@ -68,7 +69,13 @@ export function useWidgetChat({
   } = useWidgetSessionState();
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
-  const [agentTyping, setAgentTyping] = useState(false);
+
+  const { socket, connected } = useSocket({
+    auth: { token },
+    enabled: Boolean(token),
+  });
+
+  const agentTyping = Boolean(useRemoteTyping(socket, conversation?.id ?? null, "AGENT"));
 
   const {
     scrollRef,
@@ -82,12 +89,6 @@ export function useWidgetChat({
     lastMessageId: messages.at(-1)?.id,
     activity: `${mode}:${agentTyping}`,
   });
-
-  const { socket, connected } = useSocket({
-    auth: { token },
-    enabled: Boolean(token),
-  });
-
 
   const {
     sending,
@@ -149,7 +150,6 @@ export function useWidgetChat({
     setConversation,
     setMessages,
     setUnread,
-    setAgentTyping,
     setImageGate,
     setHasOlder,
     setAvailability,
@@ -160,7 +160,6 @@ export function useWidgetChat({
     startSession,
     loadOlder,
     submitRating,
-    startNewConversation,
   } = useWidgetSessionActions({
     siteKey,
     embedToken,
@@ -196,12 +195,10 @@ export function useWidgetChat({
     setHasOlder,
     setLoadingOlder,
     setUnread,
-    setRatingValue,
-    setRatingComment,
     setRatingSubmitted,
   });
 
-    const showOfflineNotice = !availability.online && !conversation;
+  const showOfflineNotice = !availability.online && !conversation;
   return {
     t,
     mode,
@@ -231,7 +228,6 @@ export function useWidgetChat({
     setRatingValue,
     setRatingComment,
     submitRating,
-    startNewConversation,
     composerRef,
     draft,
     setDraft,

@@ -182,7 +182,7 @@ test("one address cannot open unlimited new conversations", async () => {
         },
         conversation: {
           findFirst: async ({ where }) => {
-            assert.deepEqual(where.status, { in: ["PENDING", "OPEN"] });
+            assert.deepEqual(where, { siteId: "site", visitorId: `visitor-${state.visitor}` });
             return state.active;
           },
         },

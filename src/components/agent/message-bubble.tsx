@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { formatTime } from "@/lib/format";
+import { MessageText } from "@/components/message-text";
 import { AttachmentView } from "./attachment-view";
 import type { SerializedMessage } from "@/lib/realtime/types";
 import { cn } from "@/lib/utils";
@@ -64,7 +65,7 @@ export function MessageBubble({
     return (
       <div className="flex justify-center py-1">
         <span className="bg-muted text-muted-foreground rounded-full px-2.5 py-1 text-[11px]">
-          {message.deletedAt ? labels.deleted : message.body}
+          {message.deletedAt ? labels.deleted : <MessageText text={message.body ?? ""} />}
         </span>
       </div>
     );
@@ -120,7 +121,7 @@ export function MessageBubble({
           ) : null}
 
           {message.body ? (
-            <div className="chat-text leading-relaxed">{message.body}</div>
+            <div className="chat-text leading-relaxed"><MessageText text={message.body} /></div>
           ) : null}
 
           {hasTrace && aiMeta ? (

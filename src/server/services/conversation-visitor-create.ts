@@ -16,7 +16,7 @@ import { createOfflineFollowUp } from "./follow-up-rules";
 import { assertTenantQuota } from "./tenants";
 import { pickAgentForAssignment } from "./conversation-queries";
 
-/** 访客发起会话：已有进行中的会话则复用，否则新建并按站点策略自动分配 */
+/** 访客发起会话：优先复用进行中的会话或恢复最近的会话，首次咨询再新建 */
 export async function createConversationForVisitor(input: {
   site: {
     id: string;
@@ -51,6 +51,10 @@ export async function createConversationForVisitor(input: {
         ],
       },
       orderBy: { lastMessageAt: "desc" },
+      select: { id: true },
+    }) ?? await tx.conversation.findFirst({
+      where: { siteId: input.site.id, visitorId: input.visitor.id },
+      orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
       select: { id: true },
     });
 
