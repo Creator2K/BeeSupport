@@ -593,7 +593,12 @@ try {
       where: { id: conversationA },
       data: { status: "CLOSED" },
     });
-    await assertStatus(await post(guest, tokenA, "试图超额新建"), 403);
+    const resumed = await assertStatus(await post(guest, tokenA, "继续已结束的会话"), 200);
+    const state = await resumed.json();
+    assert.equal(state.created, false);
+    assert.equal(state.conversation.id, conversationA);
+    const newVisitor = await session(guest, sa);
+    await assertStatus(await post(guest, newVisitor, "试图超额新建"), 403);
     await db.tenant.update({
       where: { id: a.id },
       data: {
