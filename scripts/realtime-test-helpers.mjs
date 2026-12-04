@@ -78,6 +78,7 @@ export function connectSocket(createSocket, url, options, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const socket = createSocket(url, {
       ...options,
+      extraHeaders: { "user-agent": "BeeSupport-E2E", ...options?.extraHeaders },
       path: "/socket.io",
       transports: ["websocket"],
       autoConnect: false,
