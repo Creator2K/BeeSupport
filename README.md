@@ -117,6 +117,8 @@ bash /root/beesupport-online-updater.sh install /opt/beesupport release
 
 `release` 使用 GitHub Releases 附件，`github` 使用官方 GHCR，`nju` 优先使用南大镜像并在拉取失败时尝试 GHCR。发布页的 `.tar.gz` 可在已有 Docker 的 Linux amd64 主机上用 `sha256sum -c 文件名.sha256` 校验，再用 `docker load -i 文件名.tar.gz` 导入。校验文件与镜像包应放在同一目录。
 
+国内服务器可将下载源设置为 `1ms`。从 [v0.1.6 发布页](https://github.com/Creator2K/BeeSupport/releases/tag/v0.1.6) 下载 `online-updater-1ms.sh`，执行 `bash online-updater-1ms.sh install /opt/beesupport 1ms`（将路径换成实际 Compose 目录）。systemd 会保存选择，后续后台更新也通过 `ghcr.1ms.run` 按官方 Linux amd64 镜像摘要下载。已按摘要拉取的镜像可以直接复用。新版本检测与官方摘要查询仍需访问 GitHub 或 GHCR。
+
 如果正在运行较旧的镜像，接入命令会先拉取 `v0.1.3` 并只重建应用容器。接入后，平台管理员可以在 **平台设置 → 版本更新记录 → 在线更新** 点击「检查更新」，有新版本时点击「立即更新」。服务器下载镜像期间旧版继续运行，切换时可能短暂中断。页面会自动刷新任务状态。
 
 更新程序通过 Docker Compose 调用应用的内部命令。应用容器无需挂载 Docker socket。部署目录及配置文件由 root 管理。日志可用安装命令最后打印的 `journalctl` 命令查看。

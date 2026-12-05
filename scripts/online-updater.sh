@@ -72,8 +72,8 @@ newer() {
 # Keep one short error line, excluding credentials, signed URLs and terminal controls.
 error_excerpt() {
   LC_ALL=C tail -c 16384 -- "$1" | tr '\r' '\n' | LC_ALL=C tr -cd '\12\40-\176' |
-    awk 'NF && tolower($0) !~ /authorization|credential|password|passwd|secret|token|api[-_]key|cookie|bearer|basic [a-z0-9+\/]+=*/ { line=$0 }
-      END { print line }' |
+    awk -v prefix="${2:-}" 'NF && tolower($0) !~ /authorization|credential|password|passwd|secret|token|api[-_]key|cookie|bearer|basic [a-z0-9+\/]+=*/ { line=$0 }
+      END { print prefix line }' |
     sed -E 's#https?://[^[:space:]]+#[URL]#g; s/[a-zA-Z0-9_+=-]{40,}/[...]/g' |
     cut -c1-320 | tr -d '\n' | base64 -w0
 }
@@ -115,7 +115,9 @@ run_step() {
     elif [[ $stage == manifest && $rc == 65 ]]; then cause=invalid
     elif [[ $stage == checksum && $rc == 65 ]]; then cause=checksum
     fi
-    record_failure "$stage" "$cause" "$rc" "$(error_excerpt "$logfile")"
+    local prefix=""
+    if [[ "$image_source" == 1ms && "$stage" == ghcr ]]; then prefix="ghcr.1ms.run: "; fi
+    record_failure "$stage" "$cause" "$rc" "$(error_excerpt "$logfile" "$prefix")"
   fi
   rm -f -- "$logfile"
   return "$rc"
@@ -161,6 +163,10 @@ official_digest() {
   # Single-platform manifest published by the official v0.1.4 image workflow.
   if [[ "$1" == v0.1.4 ]]; then
     printf '%s\n' 'sha256:c0515b7b824833551e3570c587c118f57f147f773647df73dfa8e4027aaf71cc'
+    return
+  fi
+  if [[ "$1" == v0.1.6 ]]; then
+    printf '%s\n' 'sha256:b5cc8ad28f9a93e875bfe2e600cff5ede9fd14dc77c56cf7e8d98ea172dcc2a1'
     return
   fi
   local manifest
@@ -213,7 +219,7 @@ pull_image() {
     pull_release_archive "$version"
     return
   fi
-  if [[ "$image_source" != nju ]]; then
+  if [[ "$image_source" != nju && "$image_source" != 1ms ]]; then
     run_step ghcr "" timeout 25m env APP_IMAGE="$image" docker compose pull app
     return
   fi
@@ -223,6 +229,7 @@ pull_image() {
   fi
   [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { record_failure manifest invalid 65; return 1; }
   mirror_image="ghcr.nju.edu.cn/creator2k/beesupport@$digest"
+  if [[ "$image_source" == 1ms ]]; then mirror_image="ghcr.1ms.run/creator2k/beesupport@$digest"; fi
   official_image="$repository@$digest"
   for source in "$mirror_image" "$official_image"; do
     if docker image inspect "$source" >/dev/null 2>&1; then
@@ -231,6 +238,13 @@ pull_image() {
       return
     fi
   done
+
+  if [[ "$image_source" == 1ms ]]; then
+    echo "Pulling BeeSupport $version via ghcr.1ms.run by verified digest (30 minute limit)."
+    run_step ghcr "" timeout -k 10s 30m docker pull --platform linux/amd64 "$mirror_image" || return $?
+    run_step tag "" docker tag "$mirror_image" "$image"
+    return
+  fi
 
   # Reserve time for GHCR and app startup inside the 40-minute systemd deadline.
   echo "Pulling BeeSupport $version via the Nanjing University mirror (10 minute limit)."
@@ -393,11 +407,11 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 unset APP_IMAGE
 if [[ "${1:-}" == install && -n "${3:-}" ]]; then image_source=$3; fi
 case "$image_source" in
-  github|nju|release) ;;
-  *) echo 'Image source must be release, github or nju.' >&2; exit 2 ;;
+  github|nju|release|1ms) ;;
+  *) echo 'Image source must be release, github, nju or 1ms.' >&2; exit 2 ;;
 esac
 case "${1:-}" in
   install) install_runner "${2:?Provide the existing Compose directory path}" ;;
   run) run_update ;;
-  *) echo "Usage: bash $0 install /path/to/beesupport [release|github|nju]" >&2; exit 2 ;;
+  *) echo "Usage: bash $0 install /path/to/beesupport [release|github|nju|1ms]" >&2; exit 2 ;;
 esac

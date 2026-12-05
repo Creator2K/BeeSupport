@@ -52,6 +52,42 @@ if pull_image "$version"; then exit 1; fi
 [[ $update_diagnostics == nju:http502:1:*,ghcr:timeout:1:* ]]
 [[ $(base64 -d <<< "${update_diagnostics##*:}") == 'dial tcp: i/o timeout' ]]
 
+# Mainland mode reuses the verified pre-pull or fetches the same digest from 1ms.
+image_source=1ms version=v0.1.6
+digest=$(official_digest "$version")
+[[ $digest == sha256:b5cc8ad28f9a93e875bfe2e600cff5ede9fd14dc77c56cf7e8d98ea172dcc2a1 ]]
+mirror="ghcr.1ms.run/creator2k/beesupport@$digest"
+target="$repository:$version"
+timeout() {
+  [[ "$*" == "-k 10s 30m docker pull --platform linux/amd64 $mirror" ]] || return 9
+  attempted+=("$8")
+  return "$mirror_status"
+}
+cached="$mirror" attempted=() tagged=""
+pull_image "$version"
+[[ ${#attempted[@]} == 0 && "$tagged" == "$mirror $target" ]]
+cached="" mirror_status=0
+pull_image "$version"
+[[ ${#attempted[@]} == 1 && "$tagged" == "$mirror $target" ]]
+mirror_status=124 update_diagnostics="" tagged=""
+if pull_image "$version"; then exit 1; fi
+[[ -z "$tagged" && $update_diagnostics == ghcr:timeout:124:* ]]
+[[ $(base64 -d <<< "${update_diagnostics##*:}") == "ghcr.1ms.run: " ]]
+
+# For a new release only the small descriptor is resolved at the official source.
+fixture_digest=$digest
+timeout() {
+  if [[ "$1" == 30s ]]; then
+    [[ "$*" == "30s docker manifest inspect --verbose $repository:v0.1.7" ]] || return 1
+    printf '%s\n' '{"Descriptor": {' "\"digest\": \"$fixture_digest\"," '"platform": {' '"architecture": "amd64",' '"os": "linux"}}}'
+    return
+  fi
+  [[ "$*" == "-k 10s 30m docker pull --platform linux/amd64 $mirror" ]]
+}
+tagged=""
+pull_image v0.1.7
+[[ "$tagged" == "$mirror $repository:v0.1.7" ]]
+
 # Releases mode must verify the expected bytes before invoking docker load.
 image_source=release
 bad_hash=false loaded=false
