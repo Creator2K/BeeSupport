@@ -7,6 +7,7 @@ bootstrap_version=v0.1.3
 # The official bootstrap image can be verified without contacting GHCR.
 bootstrap_digest=sha256:6657a70c71279a83a81806fbf709ee9a344e002dd549c1a7b0f6898ca8e90aee
 # Docker archives preserve the image ID (official manifest's config digest).
+v016_image_id=sha256:818e83121582a891e7ad502b992430b193b2a83e48f9c72a71e08ed6864d1b71
 v014_image_id=sha256:533b7a114c68b65bd156d2128741bf925ef6bfd13f5d0d4412aaba43a6fde64d
 image_source=${BEESUPPORT_IMAGE_SOURCE:-release}
 version_pattern='^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
@@ -117,6 +118,7 @@ run_step() {
     fi
     local prefix=""
     if [[ "$image_source" == 1ms && "$stage" == ghcr ]]; then prefix="ghcr.1ms.run: "; fi
+    if [[ -n ${archive_host:-} ]]; then prefix="$archive_host: "; fi
     record_failure "$stage" "$cause" "$rc" "$(error_excerpt "$logfile" "$prefix")"
   fi
   rm -f -- "$logfile"
@@ -199,13 +201,89 @@ pull_release_archive() {
   local base="https://github.com/Creator2K/BeeSupport/releases/download/$version"
   local -a download=(curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15)
   directory=$(mktemp -d) || { record_failure asset space 1; return 1; }
-  run_step asset "" "${download[@]}" --max-time 45 -o "$directory/$filename.sha256" "$base/$filename.sha256" &&
-    run_step asset "" "${download[@]}" --max-time 1500 -o "$directory/$filename" "$base/$filename" &&
-    run_step checksum "" verify_archive "$directory" "$filename" &&
-    run_step load "" docker load -i "$directory/$filename" || rc=$?
+  if [[ "$image_source" == free ]]; then
+    download_free_archive "$version" "$directory" "$filename" "$base" || rc=$?
+    rm -f -- "$directory"/*.speed
+  else
+    run_step asset "" "${download[@]}" --max-time 45 -o "$directory/$filename.sha256" "$base/$filename.sha256" &&
+      run_step asset "" "${download[@]}" --max-time 1500 -o "$directory/$filename" "$base/$filename" &&
+      run_step checksum "" verify_archive "$directory" "$filename" &&
+      run_step load "" docker load -i "$directory/$filename" || rc=$?
+  fi
   rm -f -- "$directory/$filename" "$directory/$filename.sha256"
   rmdir -- "$directory"
   return "$rc"
+}
+
+official_archive_sha() {
+  local version=$1 filename=$2 base=$3
+  if [[ "$version" == v0.1.6 ]]; then
+    printf '%s\n' 'd31155936b898ecfde57088cab99dda0becc3112c35c6898b085212e4887b3bd'
+    return
+  fi
+  # Use the official API's per-asset digest even when release asset redirects stall.
+  if command -v python3 >/dev/null && curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 20 \
+    "https://api.github.com/repos/Creator2K/BeeSupport/releases/tags/$version" |
+    python3 -c '
+import json, re, sys
+release = json.load(sys.stdin)
+if release.get("tag_name") != sys.argv[2] or release["draft"] or release["prerelease"]:
+    sys.exit(1)
+for asset in release["assets"]:
+    digest = asset.get("digest") or ""
+    if asset["name"] == sys.argv[1] and re.fullmatch("sha256:[0-9a-f]{64}", digest):
+        print(digest[7:])
+        sys.exit(0)
+sys.exit(1)' "$filename" "$version"; then
+    return
+  fi
+  curl -qfsSL --proto '=https' --proto-redir '=https' --max-time 45 "$base/$filename.sha256" | awk 'NR == 1 {print $1}'
+}
+
+# A source qualifies by delivering a complete sample of this exact release.
+probe_archive_speed() {
+  local host=$1 url=$2 stats
+  stats=$(LC_ALL=C curl -qfsSL --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 18 \
+    --range 0-262143 --max-filesize 262144 -o /dev/null -w '%{http_code} %{size_download} %{speed_download}' \
+    "https://$host/$url") || return 1
+  if [[ "$stats" =~ ^206[[:space:]]262144[[:space:]]([0-9]+)$ ]]; then
+    printf '%s %s\n' "${BASH_REMATCH[1]}" "$host"
+  fi
+}
+
+download_free_archive() {
+  local version=$1 directory=$2 filename=$3 base=$4 expected host speed budget
+  local url="$base/$filename" deadline=$((SECONDS + 1620))
+  local -a mirrors=(gh-proxy.com gh-proxy.org)
+  if ! run_step checksum expected official_archive_sha "$version" "$filename" "$base"; then return 1; fi
+  [[ $expected =~ ^[a-f0-9]{64}$ ]] || { record_failure checksum checksum 65; return 1; }
+  printf '%s  %s\n' "$expected" "$filename" > "$directory/$filename.sha256" || return 1
+  for host in "${mirrors[@]}"; do
+    probe_archive_speed "$host" "$url" > "$directory/$host.speed" &
+  done
+  wait
+  local qualified=false archive_host=""
+  while read -r speed host; do
+    qualified=true
+    archive_host=$host
+    budget=$((deadline - SECONDS))
+    (( budget > 0 )) || break
+    if (( budget > 1080 )); then budget=1080; fi
+    echo "Downloading $filename via $host (sample: $speed bytes/s)."
+    if run_step asset "" curl -qfLsS --proto '=https' --proto-redir '=https' --connect-timeout 10 \
+      --max-time "$budget" --speed-limit 32768 --speed-time 45 --max-filesize 2147483648 \
+      -o "$directory/$filename" "https://$host/$url" &&
+      run_step checksum "" verify_archive "$directory" "$filename"; then
+      run_step load "" docker load -i "$directory/$filename"
+      return
+    fi
+    echo "$host failed to deliver a verified archive." >&2
+  done < <(LC_ALL=C sort -rn "$directory"/*.speed)
+  if [[ $qualified == false ]]; then
+    echo 'Free download sources did not return the requested release sample.' >&2
+    record_failure asset network 1
+  fi
+  return 1
 }
 
 pull_image() {
@@ -215,7 +293,12 @@ pull_image() {
     run_step tag "" docker tag "$v014_image_id" "$image"
     return
   fi
-  if [[ "$image_source" == release && "$version" != "$bootstrap_version" ]]; then
+  if [[ "$image_source" == free && "$version" == v0.1.6 ]] &&
+    docker image inspect "$v016_image_id" >/dev/null 2>&1; then
+    run_step tag "" docker tag "$v016_image_id" "$image"
+    return
+  fi
+  if [[ ( "$image_source" == release || "$image_source" == free ) && "$version" != "$bootstrap_version" ]]; then
     pull_release_archive "$version"
     return
   fi
@@ -407,11 +490,11 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 unset APP_IMAGE
 if [[ "${1:-}" == install && -n "${3:-}" ]]; then image_source=$3; fi
 case "$image_source" in
-  github|nju|release|1ms) ;;
-  *) echo 'Image source must be release, github, nju or 1ms.' >&2; exit 2 ;;
+  github|nju|release|1ms|free) ;;
+  *) echo 'Image source must be release, github, nju, 1ms or free.' >&2; exit 2 ;;
 esac
 case "${1:-}" in
   install) install_runner "${2:?Provide the existing Compose directory path}" ;;
   run) run_update ;;
-  *) echo "Usage: bash $0 install /path/to/beesupport [release|github|nju|1ms]" >&2; exit 2 ;;
+  *) echo "Usage: bash $0 install /path/to/beesupport [release|github|nju|1ms|free]" >&2; exit 2 ;;
 esac

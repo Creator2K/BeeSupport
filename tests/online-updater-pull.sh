@@ -110,3 +110,35 @@ pull_image v0.1.6
 bad_hash=true loaded=false update_diagnostics=
 if pull_image v0.1.6; then exit 1; fi
 [[ $loaded == false && $update_diagnostics == checksum:checksum:65 ]]
+
+# Free mode picks a working fast route, verifies bytes and recovers from a bad mirror.
+image_source=free
+expected_hash=$(printf fixture | sha256sum | cut -d' ' -f1)
+[[ $(official_archive_sha v0.1.6 unused unused) == d31155936b898ecfde57088cab99dda0becc3112c35c6898b085212e4887b3bd ]]
+curl() {
+  local url="${!#}" output="" sampling=false
+  if [[ $url == https://api.github.com/* ]]; then
+    printf '{"tag_name":"v0.1.7","draft":false,"prerelease":false,"assets":[{"name":"beesupport-v0.1.7-linux-amd64.tar.gz","digest":"sha256:%s"}]}' "$expected_hash"
+    return
+  fi
+  while (( $# > 1 )); do
+    case "$1" in
+      -o) output=$2; shift 2 ;;
+      --range) sampling=true; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [[ $sampling == true ]]; then
+    if [[ $url == https://gh-proxy.org/* ]]; then echo '206 262144 1000000'; else echo '206 262144 100000'; fi
+  elif [[ $url == https://gh-proxy.org/* || $all_bad == true ]]; then
+    printf corrupt > "$output"
+  else
+    printf fixture > "$output"
+  fi
+}
+all_bad=false loaded=false update_diagnostics=
+pull_image v0.1.7
+[[ $loaded == true && $update_diagnostics == checksum:checksum:65:* ]]
+all_bad=true loaded=false
+if pull_image v0.1.7; then exit 1; fi
+[[ $loaded == false ]]
