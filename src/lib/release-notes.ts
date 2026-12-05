@@ -1,5 +1,14 @@
 export const releaseNotes = [
   {
+    version: "v0.1.6",
+    title: "更新任务诊断与 GitHub 发布包",
+    changes: [
+      "在线更新显示目标版本的发布说明。失败时展示服务器上报的步骤、镜像源、原因和退出码，并提供对应时间段的日志命令。",
+      "版本更新记录页将版本说明、最近 20 次更新任务和最近 50 次部署分开展示。失败后重试仍可查看此前的任务。",
+      "GitHub Actions 提供压缩镜像、SHA-256 校验文件和宿主机更新程序。使用 release 下载源可从 GitHub Releases 直接更新。",
+    ],
+  },
+  {
     version: "v0.1.5",
     title: "访客续聊、客服状态保存与访客访问限制",
     changes: [

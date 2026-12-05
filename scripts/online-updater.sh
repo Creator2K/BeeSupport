@@ -8,11 +8,14 @@ bootstrap_version=v0.1.3
 bootstrap_digest=sha256:6657a70c71279a83a81806fbf709ee9a344e002dd549c1a7b0f6898ca8e90aee
 # Docker archives preserve the image ID (official manifest's config digest).
 v014_image_id=sha256:533b7a114c68b65bd156d2128741bf925ef6bfd13f5d0d4412aaba43a6fde64d
-image_source=${BEESUPPORT_IMAGE_SOURCE:-github}
+image_source=${BEESUPPORT_IMAGE_SOURCE:-release}
 version_pattern='^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
 runner=/usr/local/libexec/beesupport-online-updater
 result_file=.beesupport-update-result
 update_error=
+update_diagnostics=
+active_job=
+report_stages=true
 
 lock_project() {
   local mode=$1 path owner permissions lock_file wait_seconds=0 status
@@ -66,12 +69,64 @@ newer() {
   [[ "$1" != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1) == "$1" ]]
 }
 
+# Keep one short error line, excluding credentials, signed URLs and terminal controls.
+error_excerpt() {
+  LC_ALL=C tail -c 16384 -- "$1" | tr '\r' '\n' | LC_ALL=C tr -cd '\12\40-\176' |
+    awk 'NF && tolower($0) !~ /authorization|credential|password|passwd|secret|token|api[-_]key|cookie|bearer|basic [a-z0-9+\/]+=*/ { line=$0 }
+      END { print line }' |
+    sed -E 's#https?://[^[:space:]]+#[URL]#g; s/[a-zA-Z0-9_+=-]{40,}/[...]/g' |
+    cut -c1-320 | tr -d '\n' | base64 -w0
+}
+record_failure() {
+  local stage=$1 cause=$2 code=$3
+  update_diagnostics="${update_diagnostics:+$update_diagnostics,}$stage:$cause:$code${4:+:$4}"
+}
+
+run_step() {
+  local stage=$1 output=$2
+  shift 2
+  local logfile captured="" rc=0 cause=failed
+  if [[ -n "$active_job" && "$report_stages" == true ]]; then
+    # Older app images accept finish but do not implement stage.
+    control stage "$active_job" "$stage" >/dev/null 2>&1 || report_stages=false
+  fi
+  logfile=$(mktemp) || { record_failure "$stage" space 1; return 1; }
+  if [[ -n "$output" ]]; then
+    captured=$("$@" 2>"$logfile") || rc=$?
+    printf -v "$output" '%s' "$captured"
+  else
+    "$@" >"$logfile" 2>&1 || rc=$?
+  fi
+  cat "$logfile" >&2
+  if (( rc != 0 )); then
+    if [[ $rc == 124 || $rc == 137 ]]; then cause=timeout
+    elif grep -Eqi 'no space left|disk quota' "$logfile"; then cause=space
+    elif grep -Eqi 'could not resolve|no such host|temporary failure in name resolution' "$logfile"; then cause=dns
+    elif grep -Eqi 'x509|certificate (verify|verification)|unknown authority' "$logfile"; then cause=tls
+    elif grep -Eqi '(^|[^0-9])502([^0-9]|$)|bad gateway' "$logfile"; then cause=http502
+    elif grep -Eqi '(^|[^0-9])503([^0-9]|$)' "$logfile"; then cause=http503
+    elif grep -Eqi '(^|[^0-9])504([^0-9]|$)' "$logfile"; then cause=http504
+    elif grep -Eqi 'too many requests|429|toomanyrequests' "$logfile"; then cause=limited
+    elif grep -Eqi 'unauthorized|denied|forbidden|401|403' "$logfile"; then cause=denied
+    elif grep -Eqi 'timeout|timed out|deadline exceeded' "$logfile"; then cause=timeout
+    elif grep -Eqi 'manifest unknown|not found|404|no matching manifest' "$logfile"; then cause=missing
+    elif grep -Eqi 'connection (refused|reset)|network is unreachable|unexpected EOF' "$logfile"; then cause=network
+    elif grep -Eqi 'unhealthy|healthcheck' "$logfile"; then cause=unhealthy
+    elif [[ $stage == manifest && $rc == 65 ]]; then cause=invalid
+    elif [[ $stage == checksum && $rc == 65 ]]; then cause=checksum
+    fi
+    record_failure "$stage" "$cause" "$rc" "$(error_excerpt "$logfile")"
+  fi
+  rm -f -- "$logfile"
+  return "$rc"
+}
+
 # Report after the application starts, including after a separate recovery.
 report_result() {
-  local id result
-  IFS=$'\t' read -r id result < "$result_file"
+  local id result diagnostics
+  IFS=$'\t' read -r id result diagnostics < "$result_file"
   [[ $id =~ ^[a-f0-9-]{36}$ && $result =~ ^(success|superseded|download|startup|pin|rollback)$ ]]
-  control finish "$id" "$result"
+  control finish "$id" "$result" "${diagnostics:-}" || return 1
   rm -f -- "$result_file"
 }
 
@@ -108,7 +163,9 @@ official_digest() {
     printf '%s\n' 'sha256:c0515b7b824833551e3570c587c118f57f147f773647df73dfa8e4027aaf71cc'
     return
   fi
-  timeout 30s docker manifest inspect --verbose "$repository:$1" |
+  local manifest
+  manifest=$(timeout 30s docker manifest inspect --verbose "$repository:$1") || return $?
+
     awk '
       /"Descriptor"[[:space:]]*:/ { descriptor = 1; digest = ""; linux = amd64 = 0 }
       descriptor && /"digest"[[:space:]]*:/ && !digest {
@@ -120,45 +177,72 @@ official_digest() {
         selected = digest
       }
       END { if (selected) print selected; else exit 1 }
-    '
+    ' <<< "$manifest" || return 65
+}
+
+verify_archive() {
+  local directory=$1 filename=$2 expected actual
+  read -r expected _ < "$directory/$filename.sha256" || return 65
+  [[ $expected =~ ^[a-f0-9]{64}$ ]] || return 65
+  actual=$(sha256sum "$directory/$filename") || return 1
+  [[ ${actual:0:64} == "$expected" ]] || return 65
+}
+
+pull_release_archive() {
+  local version=$1 directory filename="beesupport-$1-linux-amd64.tar.gz" rc=0
+  local base="https://github.com/Creator2K/BeeSupport/releases/download/$version"
+  local -a download=(curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15)
+  directory=$(mktemp -d) || { record_failure asset space 1; return 1; }
+  run_step asset "" "${download[@]}" --max-time 45 -o "$directory/$filename.sha256" "$base/$filename.sha256" &&
+    run_step asset "" "${download[@]}" --max-time 1500 -o "$directory/$filename" "$base/$filename" &&
+    run_step checksum "" verify_archive "$directory" "$filename" &&
+    run_step load "" docker load -i "$directory/$filename" || rc=$?
+  rm -f -- "$directory/$filename" "$directory/$filename.sha256"
+  rmdir -- "$directory"
+  return "$rc"
 }
 
 pull_image() {
   local version=$1 image="$repository:$1" digest mirror_image official_image source status
   if [[ "$version" == v0.1.4 ]] && docker image inspect "$v014_image_id" >/dev/null 2>&1; then
     echo "Using verified local BeeSupport $version image ($v014_image_id)."
-    docker tag "$v014_image_id" "$image"
+    run_step tag "" docker tag "$v014_image_id" "$image"
     return
   fi
-  if [[ "$image_source" == github ]]; then
-    timeout 25m env APP_IMAGE="$image" docker compose pull app
+  if [[ "$image_source" == release && "$version" != "$bootstrap_version" ]]; then
+    pull_release_archive "$version"
     return
   fi
-  if ! digest=$(official_digest "$version") || [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  if [[ "$image_source" != nju ]]; then
+    run_step ghcr "" timeout 25m env APP_IMAGE="$image" docker compose pull app
+    return
+  fi
+  if ! run_step manifest digest official_digest "$version"; then
     echo "Could not verify the official BeeSupport $version digest." >&2
     return 1
   fi
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { record_failure manifest invalid 65; return 1; }
   mirror_image="ghcr.nju.edu.cn/creator2k/beesupport@$digest"
   official_image="$repository@$digest"
   for source in "$mirror_image" "$official_image"; do
     if docker image inspect "$source" >/dev/null 2>&1; then
       echo "Using already downloaded BeeSupport $version ($source)."
-      docker tag "$source" "$image"
+      run_step tag "" docker tag "$source" "$image"
       return
     fi
   done
 
   # Reserve time for GHCR and app startup inside the 40-minute systemd deadline.
   echo "Pulling BeeSupport $version via the Nanjing University mirror (10 minute limit)."
-  if timeout -k 10s 10m docker pull --platform linux/amd64 "$mirror_image"; then
-    docker tag "$mirror_image" "$image"
+  if run_step nju "" timeout -k 10s 10m docker pull --platform linux/amd64 "$mirror_image"; then
+    run_step tag "" docker tag "$mirror_image" "$image"
     return
   else
     status=$?
   fi
   echo "Mirror pull exited with status $status. Trying official GHCR with the same digest (18 minute limit)." >&2
-  if timeout -k 10s 18m docker pull --platform linux/amd64 "$official_image"; then
-    docker tag "$official_image" "$image"
+  if run_step ghcr "" timeout -k 10s 18m docker pull --platform linux/amd64 "$official_image"; then
+    run_step tag "" docker tag "$official_image" "$image"
     return
   else
     status=$?
@@ -170,36 +254,37 @@ pull_image() {
 replace_app() {
   local version=$1 image="$repository:$1" container previous target builds
   [[ $version =~ $version_pattern ]] || return 1
-  container=$(app_container) || return 1
+  run_step current container app_container || return 1
   previous=
   if [[ -n "$container" ]]; then
-    previous=$(docker inspect -f '{{.Image}}' "$container") || return 1
+    run_step current previous docker inspect -f '{{.Image}}' "$container" || return 1
   fi
   update_error=download
   pull_image "$version" || return 1
-  target=$(docker image inspect -f '{{.Id}}' "$image") || return 1
-  builds=$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image") || return 1
-  [[ $builds == "$version" ]] || return 1
+  run_step inspect target docker image inspect -f '{{.Id}}' "$image" || return 1
+  run_step version builds docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image" || return 1
+  [[ $builds == "$version" ]] || { record_failure version mismatch 1; return 1; }
 
   if [[ "$previous" == "$target" ]]; then
     update_error=pin
-    pin_image "$image"
+    run_step pin "" pin_image "$image"
     return
   fi
 
   update_error=startup
-  if start_app "$image"; then
-    if pin_image "$image"; then return 0; fi
+  if run_step startup "" start_app "$image"; then
+    if run_step pin "" pin_image "$image"; then return 0; fi
     update_error=pin
   fi
 
   if [[ -n "$previous" ]]; then
     local before after
-    if before=$(migrations "$previous") &&
-      after=$(migrations "$image") &&
-      [[ -n "$before" && "$before" == "$after" ]] &&
-      start_app "$previous"; then
-      return 1
+    if run_step rollback before migrations "$previous" && run_step rollback after migrations "$image"; then
+      if [[ -n "$before" && "$before" == "$after" ]]; then
+        if run_step rollback "" start_app "$previous"; then return 1; fi
+      else
+        record_failure rollback migrations 1
+      fi
     fi
   fi
   update_error=rollback
@@ -220,6 +305,7 @@ run_update() {
     echo 'Invalid BeeSupport update request.' >&2
     exit 1
   }
+  active_job=$id
   result=success
   update_error=download
   if newer "$current" "$target"; then
@@ -228,7 +314,7 @@ run_update() {
     result="$update_error"
   fi
   temporary=$(mktemp ./.beesupport-result.XXXXXX)
-  printf '%s\t%s\n' "$id" "$result" > "$temporary"
+  printf '%s\t%s\t%s\n' "$id" "$result" "$update_diagnostics" > "$temporary"
   mv -f -- "$temporary" "$result_file"
   report_result
   if [[ "$result" != success ]]; then
@@ -307,11 +393,11 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 unset APP_IMAGE
 if [[ "${1:-}" == install && -n "${3:-}" ]]; then image_source=$3; fi
 case "$image_source" in
-  github|nju) ;;
-  *) echo 'Image source must be github or nju.' >&2; exit 2 ;;
+  github|nju|release) ;;
+  *) echo 'Image source must be release, github or nju.' >&2; exit 2 ;;
 esac
 case "${1:-}" in
   install) install_runner "${2:?Provide the existing Compose directory path}" ;;
   run) run_update ;;
-  *) echo "Usage: bash $0 install /path/to/beesupport [github|nju]" >&2; exit 2 ;;
+  *) echo "Usage: bash $0 install /path/to/beesupport [release|github|nju]" >&2; exit 2 ;;
 esac

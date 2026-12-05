@@ -6,7 +6,7 @@
 
 ## 从空服务器部署
 
-已发布的 `v0.1.5` 镜像支持 Linux x86_64（`amd64`）。请在服务器上安装 Docker Engine、Compose 插件、`curl` 和 `openssl`。1Panel 可在同一台服务器上配置域名、HTTPS 和反向代理。[Docker 安装文档](https://docs.docker.com/engine/install/) · [Compose 安装文档](https://docs.docker.com/compose/install/linux/)
+已发布的 `v0.1.6` 镜像支持 Linux x86_64（`amd64`）。请在服务器上安装 Docker Engine、Compose 插件、`curl` 和 `openssl`。1Panel 可在同一台服务器上配置域名、HTTPS 和反向代理。[Docker 安装文档](https://docs.docker.com/engine/install/) · [Compose 安装文档](https://docs.docker.com/compose/install/linux/)
 
 首次启动会运行三个服务。`app` 包含前端页面、平台后台、API 和 Socket.IO；PostgreSQL 和 Redis 各有自己的容器。上传文件、数据库与 Redis 数据保存在 Compose 数据卷中。
 
@@ -16,11 +16,11 @@
 docker compose version
 mkdir -p /opt/beesupport
 cd /opt/beesupport
-curl -fL https://raw.githubusercontent.com/Creator2K/BeeSupport/v0.1.5/docker-compose.yml \
+curl -fL https://raw.githubusercontent.com/Creator2K/BeeSupport/v0.1.6/docker-compose.yml \
   -o docker-compose.yml
 ```
 
-镜像地址是 `ghcr.io/creator2k/beesupport:v0.1.5`。如果拉取时出现 `unauthorized`，在 GitHub 的 **Packages → beesupport → Package settings** 核对镜像包的可见性。GHCR 的公开镜像允许匿名拉取。若保留私有镜像，用 `docker login ghcr.io -u 你的GitHub用户名` 登录，在密码提示处输入含 `read:packages` 权限的经典访问令牌。[GitHub 容器仓库文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+镜像地址是 `ghcr.io/creator2k/beesupport:v0.1.6`。如果拉取时出现 `unauthorized`，在 GitHub 的 **Packages → beesupport → Package settings** 核对镜像包的可见性。GHCR 的公开镜像允许匿名拉取。若保留私有镜像，用 `docker login ghcr.io -u 你的GitHub用户名` 登录，在密码提示处输入含 `read:packages` 权限的经典访问令牌。[GitHub 容器仓库文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
 ### 2. 生成首次安装配置
 
@@ -31,7 +31,7 @@ if [ ! -e .env ]; then
   (
     umask 077
     cat > .env <<EOF
-APP_IMAGE=ghcr.io/creator2k/beesupport:v0.1.5
+APP_IMAGE=ghcr.io/creator2k/beesupport:v0.1.6
 APP_URL=https://chat.example.com
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 AUTH_SECRET=$(openssl rand -hex 48)
@@ -107,23 +107,15 @@ unset ADMIN_EMAIL ADMIN_PASSWORD
 
 ## 启用后台在线更新
 
-已有 Compose 部署需在 Linux 服务器接入一次更新程序。它使用 systemd，只管理指定部署的 `app` 服务。以 root 身份执行，将最后的路径换成现有 Compose 目录：
+在部署 BeeSupport 的 Linux 服务器上更新一次宿主机程序，即可从 GitHub Releases 下载并校验镜像包。把命令中的 `/opt/beesupport` 换成现有 Compose 目录。已经安装过旧更新程序的部署也需要执行一次，以切换下载源并上报分步诊断。
 
 ```bash
 curl -fL --retry 2 --connect-timeout 15 -o /root/beesupport-online-updater.sh \
-  https://github.com/Creator2K/BeeSupport/releases/download/v0.1.4/online-updater-v3.sh &&
-bash /root/beesupport-online-updater.sh install /opt/beesupport
+  https://github.com/Creator2K/BeeSupport/releases/download/v0.1.6/online-updater.sh &&
+bash /root/beesupport-online-updater.sh install /opt/beesupport release
 ```
 
-如果服务器无法直接下载，可以在电脑上从 [v0.1.4 发布页](https://github.com/Creator2K/BeeSupport/releases/tag/v0.1.4) 下载 `online-updater-v3.sh`，通过 1Panel 上传到 `/root/beesupport-online-updater.sh`，再执行同一条安装命令。
-
-国内服务器如果从 GHCR 下载慢，可以使用[南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654)。更新程序按官方摘要下载。南大镜像拉取失败或超过 10 分钟时，会用相同摘要从 GHCR 再试一次。升级到 v0.1.4 时，如果两个镜像源都很慢，可下载该版本发布页的 `beesupport-v0.1.4-linux-amd64.tar`，上传到服务器，执行 `docker load -i beesupport-v0.1.4-linux-amd64.tar`，然后在后台点「立即更新」。v3 更新程序会核对本地镜像 ID 并直接使用已导入的镜像。
-
-```bash
-curl -fL --retry 2 --connect-timeout 15 -o /root/beesupport-online-updater.sh \
-  https://github.com/Creator2K/BeeSupport/releases/download/v0.1.4/online-updater-v3.sh &&
-bash /root/beesupport-online-updater.sh install /opt/beesupport nju
-```
+`release` 使用 GitHub Releases 附件，`github` 使用官方 GHCR，`nju` 优先使用南大镜像并在拉取失败时尝试 GHCR。发布页的 `.tar.gz` 可在已有 Docker 的 Linux amd64 主机上用 `sha256sum -c 文件名.sha256` 校验，再用 `docker load -i 文件名.tar.gz` 导入。校验文件与镜像包应放在同一目录。
 
 如果正在运行较旧的镜像，接入命令会先拉取 `v0.1.3` 并只重建应用容器。接入后，平台管理员可以在 **平台设置 → 版本更新记录 → 在线更新** 点击「检查更新」，有新版本时点击「立即更新」。服务器下载镜像期间旧版继续运行，切换时可能短暂中断。页面会自动刷新任务状态。
 

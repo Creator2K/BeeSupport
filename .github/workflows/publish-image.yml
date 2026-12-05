@@ -123,6 +123,22 @@ jobs:
           test -n "$job_id"
           test "$queued_version" = "$next_version"
           test "$current_version" = "$GITHUB_REF_NAME"
+          control stage "$job_id" nju
+          control finish "$job_id" download 'nju:http502:1,ghcr:failed:1'
+          curl --fail --silent --show-error -b /tmp/beesupport-cookies.txt -H 'Accept-Language: zh-CN' \
+            http://127.0.0.1:3000/admin/releases -o /tmp/beesupport-failed-update.html
+          grep -Fq 'HTTP 502 Bad Gateway' /tmp/beesupport-failed-update.html
+          grep -Fq 'journalctl' /tmp/beesupport-failed-update.html
+          docker compose exec -T -e SMOKE_UPDATE_VERSION="$next_version" app node --import tsx - <<'NODE'
+          const { requestUpdate } = require("./src/server/online-update.ts");
+          const { prisma } = require("./src/lib/db.ts");
+          requestUpdate(process.env.SMOKE_UPDATE_VERSION, "Retry smoke test").catch((error) => {
+            console.error(error);
+            process.exitCode = 1;
+          }).finally(() => prisma.$disconnect());
+          NODE
+          IFS=$'\t' read -r job_id queued_version current_version <<< "$(control claim)"
+          test -n "$job_id"
           test -z "$(control claim)"
           docker build --build-arg "BASE_IMAGE=$previous_image" --build-arg "VERSION=$next_version" \
             --tag beesupport:upgrade-test - <<'DOCKERFILE'
@@ -157,3 +173,43 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$APP_IMAGE"
           printf '`%s`\n' "$APP_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  release_assets:
+    name: Prepare GitHub Releases downloads
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Export and verify the published image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          filename="beesupport-$GITHUB_REF_NAME-linux-amd64.tar.gz"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull --platform linux/amd64 "$image"
+          test "$(docker inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$(git rev-parse HEAD)"
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")" = "$GITHUB_REF_NAME"
+          id=$(docker inspect -f '{{.Id}}' "$image")
+          docker save "$image" | gzip -1 > "$filename"
+          sha256sum "$filename" > "$filename.sha256"
+          sha256sum -c "$filename.sha256"
+          docker image rm "$image"
+          docker load -i "$filename"
+          test "$(docker inspect -f '{{.Id}}' "$image")" = "$id"
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "BeeSupport $GITHUB_REF_NAME" --generate-notes
+          fi
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          gh release upload "$GITHUB_REF_NAME" "$filename" "$filename.sha256" scripts/online-updater.sh --clobber
